@@ -6,7 +6,7 @@ on:
       zip_path:
         description: "Путь к архиву в репозитории"
         required: true
-        default: "incoming/telegram-session-bot-prototype-v2.zip"
+        default: "telegram-session-bot-prototype-v2.zip"
       delete_zip:
         description: "Удалить архив после распаковки (true/false)"
         required: false
@@ -20,23 +20,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Unpack ZIP
-        shell: python3
         run: |
+          python3 - <<'EOF'
+          import os
           import zipfile
           from pathlib import Path
 
-          zip_file = Path("${{ inputs.zip_path }}")
+          zip_file = Path(os.environ["ZIP_PATH"])
           if not zip_file.exists():
               raise FileNotFoundError(f"Архив не найден: {zip_file}")
 
           with zipfile.ZipFile(zip_file, "r") as zf:
               zf.extractall(".")
 
-          if "${{ inputs.delete_zip }}".lower() == "true":
+          if os.environ.get("DELETE_ZIP", "true").lower() == "true":
               zip_file.unlink()
+          EOF
+        env:
+          ZIP_PATH: ${{ inputs.zip_path }}
+          DELETE_ZIP: ${{ inputs.delete_zip }}
 
       - name: Commit unpacked files
         run: |
@@ -46,6 +51,8 @@ jobs:
           if git diff --staged --quiet; then
             echo "Нет изменений для коммита"
           else
-            git commit -m "chore: unpack ${{ inputs.zip_path }}"
+            git commit -m "chore: unpack $ZIP_PATH"
             git push
           fi
+        env:
+          ZIP_PATH: ${{ inputs.zip_path }}
