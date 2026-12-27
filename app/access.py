@@ -27,32 +27,58 @@ def effective_access(settings: Settings, overrides: dict[int, bool]) -> set[int]
     return allowed
 
 
+def _command(message: Message) -> str:
+    text = (message.text or "").strip()
+    return text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+
+
 class AccessMiddleware(BaseMiddleware):
+    """Два уровня доступа:
+    • staff (ADMIN_ID, ALLOWED_USER_IDS, выданные через /admin) — как раньше, видят все аккаунты;
+    • покупатель (есть строка в account_buyers) — только /start, /my, /id, inline-поиск и кнопка «Код»
+      по СВОИМ аккаунтам. Права на конкретный аккаунт проверяются в самих обработчиках."""
+
     async def __call__(self, handler, event, data):
         settings: Settings = data["settings"]
         db: Database = data["db"]
         allowed = effective_access(settings, await db.get_access_overrides())
         user = getattr(event, "from_user", None)
-        permitted = user is not None and user.id in allowed
-        if isinstance(event, Message):
-            permitted = permitted and event.chat.type == "private"
-        elif isinstance(event, CallbackQuery):
-            permitted = permitted and isinstance(event.message, Message) and event.message.chat.type == "private"
+        uid = user.id if user else None
+        staff = uid is not None and uid in allowed
+        data["is_staff"] = staff
+        data["settings"] = replace(settings, allowed_user_ids=allowed)
+
+        permitted = False
+        if uid is not None:
+            if isinstance(event, Message):
+                if event.chat.type == "private":
+                    cmd = _command(event)
+                    permitted = staff or cmd == "/id" or (cmd in ("/start", "/my") and await db.has_accounts(uid))
+            elif isinstance(event, CallbackQuery):
+                data_cb = event.data or ""
+                in_private = isinstance(event.message, Message) and event.message.chat.type == "private"
+                inline_code = bool(event.inline_message_id) and data_cb.startswith("code:")   # у inline-сообщений нет .message
+                if staff:
+                    permitted = in_private or inline_code
+                else:
+                    permitted = data_cb.startswith("code:") and (in_private or inline_code)    # владение проверит обработчик
+            elif isinstance(event, InlineQuery):
+                permitted = staff or await db.has_accounts(uid)
         if not permitted:
             if isinstance(event, CallbackQuery):
                 await event.answer("Доступ запрещён.", show_alert=True)
             elif isinstance(event, InlineQuery):
                 await event.answer([], cache_time=0, is_personal=True)
             elif isinstance(event, Message):
-                await event.answer("Доступ запрещён.")
+                await event.answer(f"Доступ запрещён. Ваш ID: <code>{uid}</code>", parse_mode="HTML")
             return None
-        data["settings"] = replace(settings, allowed_user_ids=allowed)
         return await handler(event, data)
 
 
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Аккаунты", callback_data="account:list:0")],
+        [InlineKeyboardButton(text="🗂 Панель аккаунтов", callback_data="pn:l:all:0")],
+        [InlineKeyboardButton(text="Аккаунты (редактор)", callback_data="account:list:0")],
         [InlineKeyboardButton(text="Добавить пользователя", callback_data="access:add")],
         [InlineKeyboardButton(text="Удалить пользователя", callback_data="access:remove")],
         [InlineKeyboardButton(text="Список пользователей", callback_data="access:list")],

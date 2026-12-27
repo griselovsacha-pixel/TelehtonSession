@@ -6,6 +6,7 @@ from app.crypto import Cipher
 from app.db import Database
 from app.handlers import router
 from app.health import start_health_server
+from app.monitor import monitor_loop
 
 
 async def main() -> None:
@@ -19,9 +20,11 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
+    monitor = asyncio.create_task(monitor_loop(bot, db, cipher, settings))
     try:
         await dp.start_polling(bot, db=db, cipher=cipher, settings=settings)
     finally:
+        monitor.cancel()
         await runner.cleanup()
         await db.close()
         await bot.session.close()

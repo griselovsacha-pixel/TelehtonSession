@@ -44,6 +44,9 @@ class FakeDatabase:
         self.archives = {}
         self.access = {}
 
+    async def has_accounts(self, user_id):
+        return False
+
     async def get_access_overrides(self):
         return dict(self.access)
 
