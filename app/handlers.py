@@ -85,7 +85,7 @@ async def cmd_start(
                 timeout_sec=300,
             )
         )
-        await message.answer(f"Слушаю 777000 для <code>{acc.phone}</code> 5 минут.", parse_mode="HTML")
+        await message.answer(f"Проверяю/слушаю 777000 для <code>{acc.phone}</code> (до 5 минут).", parse_mode="HTML")
         return
 
     await message.answer("Команды: /add — добавить аккаунт. Поиск: inline <code>@bot_username</code>.", parse_mode="HTML")
@@ -118,7 +118,7 @@ async def step_country(message: Message, state: FSMContext) -> None:
 
 
 @router.message(AddAccountFSM.code)
-async def step_code(message: Message, state: FSMContext, db: Database, cipher: Cipher) -> None:
+async def step_code(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     login: LoginSession = data["login"]
     ok, res = await login.submit_code((message.text or "").strip())
@@ -182,7 +182,7 @@ async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settin
                         url=f"https://t.me/{settings.bot_username}?start=sess_{acc.id}",
                     ),
                     InlineKeyboardButton(
-                        text="Ждать 777000 (5м)",
+                        text="Код 777000",
                         url=f"https://t.me/{settings.bot_username}?start=watch_{acc.id}",
                     ),
                 ]
