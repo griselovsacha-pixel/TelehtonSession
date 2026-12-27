@@ -3,6 +3,14 @@ from datetime import datetime
 import asyncpg
 
 
+ACCESS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS bot_access_overrides (
+    user_id BIGINT PRIMARY KEY,
+    allowed BOOLEAN NOT NULL
+);
+"""
+
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS public.telegram_accounts (
     id BIGSERIAL PRIMARY KEY,
@@ -43,10 +51,27 @@ class Database:
         assert self._pool
         async with self._pool.acquire() as conn:
             await conn.execute(SCHEMA_SQL)
+            await conn.execute(ACCESS_SCHEMA_SQL)
 
     async def close(self) -> None:
         if self._pool:
             await self._pool.close()
+
+    async def get_access_overrides(self) -> dict[int, bool]:
+        assert self._pool
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch("SELECT user_id, allowed FROM bot_access_overrides")
+        return {row["user_id"]: row["allowed"] for row in rows}
+
+    async def set_user_access(self, user_id: int, allowed: bool) -> None:
+        assert self._pool
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO bot_access_overrides (user_id, allowed) VALUES ($1, $2) "
+                "ON CONFLICT (user_id) DO UPDATE SET allowed = EXCLUDED.allowed",
+                user_id,
+                allowed,
+            )
 
     async def upsert_account(
         self,

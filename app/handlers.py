@@ -14,9 +14,11 @@ from aiogram.types import (
 from app.config import Settings
 from app.crypto import Cipher
 from app.db import Database
+from app.access import register_access_admin
 from app.telethon_mgr import LoginSession, listen_777000_once
 
 router = Router()
+register_access_admin(router)
 
 
 class AddAccountFSM(StatesGroup):
