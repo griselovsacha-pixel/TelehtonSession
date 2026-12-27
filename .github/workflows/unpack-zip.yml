@@ -1,17 +1,13 @@
-
-name: Unpack uploaded ZIP
+name: Auto unpack ZIP and clean repo
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "*.zip"
+      - "**/*.zip"
   workflow_dispatch:
-    inputs:
-      zip_path:
-        description: "Путь к архиву в репозитории"
-        required: true
-        default: "telegram-session-bot-prototype-v2.zip"
-      delete_zip:
-        description: "Удалить архив после распаковки (true/false)"
-        required: false
-        default: "true"
 
 permissions:
   contents: write
@@ -22,29 +18,77 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
-      - name: Unpack ZIP
+      - name: Clean old files and unpack latest ZIP
         run: |
           python3 - <<'EOF'
-          import os
+          import shutil
           import zipfile
           from pathlib import Path
 
-          zip_file = Path(os.environ["ZIP_PATH"])
-          if not zip_file.exists():
-              raise FileNotFoundError(f"Архив не найден: {zip_file}")
+          root = Path(".")
+          zips = [
+              p for p in root.rglob("*.zip")
+              if ".git" not in p.parts and ".github" not in p.parts
+          ]
+          if not zips:
+              print("ZIP-архивы не найдены, выхожу.")
+              raise SystemExit(0)
 
-          with zipfile.ZipFile(zip_file, "r") as zf:
-              zf.extractall(".")
+          # Берём самый свежий загруженный архив
+          zips.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+          target_zip = zips[0]
+          print(f"Найден архив: {target_zip}")
 
-          if os.environ.get("DELETE_ZIP", "true").lower() == "true":
-              zip_file.unlink()
+          # Удаляем всё лишнее в корне, кроме .git, .github и папки/файла с архивом
+          keep = {".git", ".github", target_zip.parts[0]}
+          for item in list(root.iterdir()):
+              if item.name in keep:
+                  continue
+              if item.is_dir():
+                  shutil.rmtree(item)
+              else:
+                  item.unlink()
+
+          # Если архив лежал во вложенной папке, переносим его в корень и чистим папку
+          if len(target_zip.parts) > 1:
+              tmp_zip = root / target_zip.name
+              shutil.move(str(target_zip), str(tmp_zip))
+              parent_dir = root / target_zip.parts[0]
+              if parent_dir.exists() and parent_dir.name not in {".git", ".github"}:
+                  shutil.rmtree(parent_dir)
+              target_zip = tmp_zip
+
+          # Распаковка (если внутри одна корневая папка — поднимаем её содержимое в корень)
+          tmp_extract = root / "_extract_tmp"
+          if tmp_extract.exists():
+              shutil.rmtree(tmp_extract)
+          tmp_extract.mkdir(parents=True, exist_ok=True)
+
+          with zipfile.ZipFile(target_zip, "r") as zf:
+              zf.extractall(tmp_extract)
+
+          entries = list(tmp_extract.iterdir())
+          src = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp_extract
+          for item in list(src.iterdir()):
+              if item.name in {".git", ".github"}:
+                  continue
+              dest = root / item.name
+              if dest.exists():
+                  if dest.is_dir():
+                      shutil.rmtree(dest)
+                  else:
+                      dest.unlink()
+              shutil.move(str(item), str(dest))
+
+          shutil.rmtree(tmp_extract, ignore_errors=True)
+          target_zip.unlink(missing_ok=True)
+          print("Распаковка и очистка завершены.")
           EOF
-        env:
-          ZIP_PATH: ${{ inputs.zip_path }}
-          DELETE_ZIP: ${{ inputs.delete_zip }}
 
-      - name: Commit unpacked files
+      - name: Commit changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -52,8 +96,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "Нет изменений для коммита"
           else
-            git commit -m "chore: unpack $ZIP_PATH"
+            git commit -m "chore: auto unpack zip and clean repo [skip ci]"
             git push
           fi
-        env:
-          ZIP_PATH: ${{ inputs.zip_path }}
