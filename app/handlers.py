@@ -1,4 +1,5 @@
 import asyncio
+from html import escape
 from aiogram import Router, Bot
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -62,9 +63,13 @@ async def cmd_start(
         session_str = cipher.decrypt(acc.encrypted_session)
         hint = cipher.decrypt(acc.twofa_hint_enc) if acc.twofa_hint_enc else "—"
         await message.answer(
-            f"<b>Аккаунт {acc.phone}</b> (ID: <code>{acc.telegram_id}</code>)\n"
-            f"Подсказка 2FA: {hint}\n"
-            f"Session: <code>{session_str}</code>",
+            f"<b>📦 Сессия аккаунта №{acc.id}</b>\n"
+            "━━━━━━━━━━━━━━━━━━━\n\n"
+            f"number : <code>{escape(acc.phone)}</code>\n\n"
+            f"id : <code>{acc.telegram_id}</code>\n\n"
+            f"2fa (заметка) : <code>{escape(hint)}</code>\n\n"
+            f"session string : <code>{escape(session_str)}</code>\n\n"
+            "⚠️ Строка сессии даёт полный доступ к аккаунту — никому не пересылай.",
             parse_mode="HTML",
         )
         return
@@ -172,9 +177,13 @@ async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settin
     for acc in accounts:
         hint = cipher.decrypt(acc.twofa_hint_enc) if acc.twofa_hint_enc else "—"
         text = (
-            f"<b>{acc.phone}</b> ({acc.country})\n"
-            f"Telegram ID: <code>{acc.telegram_id}</code>\n"
-            f"Подсказка 2FA: {hint}"
+            f"<b>📦 Сессия аккаунта №{acc.id}</b>\n"
+            "━━━━━━━━━━━━━━━━━━━\n\n"
+            f"number : <code>{escape(acc.phone)}</code>\n\n"
+            f"id : <code>{acc.telegram_id}</code>\n\n"
+            f"2fa (заметка) : <code>{escape(hint)}</code>\n\n"
+            "session string : доступна в личном чате бота\n\n"
+            "⚠️ Строка сессии даёт полный доступ к аккаунту — никому не пересылай."
         )
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -193,8 +202,8 @@ async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settin
         results.append(
             InlineQueryResultArticle(
                 id=str(acc.id),
-                title=f"{acc.phone} · {acc.country}",
-                description=f"ID: {acc.telegram_id} | 2FA: {hint}",
+                title=f"📦 Аккаунт №{acc.id} · {acc.phone}",
+                description=f"{acc.country} · ID: {acc.telegram_id}",
                 input_message_content=InputTextMessageContent(message_text=text, parse_mode="HTML"),
                 reply_markup=kb,
             )
