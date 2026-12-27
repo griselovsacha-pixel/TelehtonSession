@@ -52,6 +52,7 @@ class AccessMiddleware(BaseMiddleware):
 
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Аккаунты", callback_data="account:list:0")],
         [InlineKeyboardButton(text="Добавить пользователя", callback_data="access:add")],
         [InlineKeyboardButton(text="Удалить пользователя", callback_data="access:remove")],
         [InlineKeyboardButton(text="Список пользователей", callback_data="access:list")],
@@ -72,7 +73,7 @@ async def admin_menu(message: Message, state: FSMContext, settings: Settings) ->
         await message.answer("Только администратор может управлять доступом.")
         return
     await state.clear()
-    await message.answer("Управление доступом:", reply_markup=admin_keyboard())
+    await message.answer("Админка: аккаунты и доступ", reply_markup=admin_keyboard())
 
 
 async def admin_action(query: CallbackQuery, state: FSMContext, settings: Settings) -> None:

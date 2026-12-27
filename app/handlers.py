@@ -16,10 +16,12 @@ from app.config import Settings
 from app.crypto import Cipher
 from app.db import Database
 from app.access import register_access_admin
+from app.account_admin import archive_offer, register_account_admin
 from app.telethon_mgr import LoginSession, listen_777000_once
 
 router = Router()
 register_access_admin(router)
+register_account_admin(router)
 
 
 class AddAccountFSM(StatesGroup):
@@ -163,7 +165,13 @@ async def step_hint(message: Message, state: FSMContext, db: Database, cipher: C
         encrypted_session=cipher.encrypt(data["session_str"]),
     )
     await state.clear()
-    await message.answer(f"Аккаунт сохранён (ID в БД: <code>{acc_id}</code>).", parse_mode="HTML")
+    owner_id = await db.register_account_owner(acc_id, message.from_user.id)
+    await message.answer(
+        f"Аккаунт сохранён (ID в БД: <code>{acc_id}</code>).\n\n"
+        "T-data аккаунта: можно загрузить готовый ZIP.",
+        parse_mode="HTML",
+        reply_markup=archive_offer(acc_id) if owner_id == message.from_user.id else None,
+    )
 
 
 @router.inline_query()
@@ -196,7 +204,11 @@ async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settin
                         text="Код 777000",
                         url=f"https://t.me/{settings.bot_username}?start=watch_{acc.id}",
                     ),
-                ]
+                ],
+                [InlineKeyboardButton(
+                    text="📦 Получить T-data",
+                    url=f"https://t.me/{settings.bot_username}?start=archive_{acc.id}",
+                )],
             ]
         )
         results.append(
