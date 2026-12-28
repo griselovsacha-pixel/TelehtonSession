@@ -234,8 +234,10 @@ async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settin
                 id=str(acc.id),
                 title=f"📦 Аккаунт №{acc.id} · {acc.phone}",
                 description=f"{acc.country} · ID: {acc.telegram_id}{sold}",
-                input_message_content=InputTextMessageContent(message_text=_inline_card(acc, hint, is_staff), parse_mode="HTML"),
-                reply_markup=_inline_kb(acc.id, settings.bot_username, staff=is_staff),
+                input_message_content=InputTextMessageContent(
+                message_text="Открой бота, чтобы получить свой акаунт."
+                                               ),
+reply_markup=_open_bot_kb(settings.bot_username),
             )
         )
     await query.answer(results, cache_time=1, is_personal=True)
@@ -265,6 +267,12 @@ def _inline_kb(acc_id: int, bot_username: str, again: bool = False, staff: bool 
         [code_btn, InlineKeyboardButton(text="Сессия в ЛС", url=f"https://t.me/{bot_username}?start=sess_{acc_id}")],
         [InlineKeyboardButton(text="📦 Получить T-data", url=f"https://t.me/{bot_username}?start=archive_{acc_id}")],
     ])
+def _open_bot_kb(bot_username: str) -> InlineKeyboardMarkup:
+    button = InlineKeyboardButton(
+        text="Получить акаунт",
+        url=f"https://t.me/{bot_username.lstrip('@')}",
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 
 async def _edit_card(query: CallbackQuery, bot: Bot, text: str, kb: InlineKeyboardMarkup) -> None:
