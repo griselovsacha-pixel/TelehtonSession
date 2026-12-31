@@ -12,6 +12,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from app.config import Settings
 from app.db import AccountRecord, Database
 from app.telethon_mgr import check_session
+from app.handoff import handoff_text
 
 log = logging.getLogger("monitor")
 NET_FAILS_ALERT = 4          # столько проверок подряд без связи → одно предупреждение (не «слетел»)
@@ -42,6 +43,15 @@ async def record(bot: Bot, db: Database, settings: Settings, acc: AccountRecord,
             await _alert(bot, db, settings, acc, "🟢 <b>Аккаунт снова жив</b>")
     elif status == "dead":
         await db.set_health(acc.id, "dead", detail, 0)
+        # Бан аккаунта, дублирование ключа и сеть не подтверждают передачу.
+        if detail in {"not authorized", "SessionRevokedError", "AuthKeyUnregisteredError", "SessionExpiredError"}:
+            buyer = await db.get_buyer(acc.id)
+            if buyer and await db.mark_session_ended(acc.id):
+                try:
+                    await bot.send_message(buyer, handoff_text(acc.id), parse_mode="HTML")
+                    await db.mark_handoff_notified(acc.id)
+                except Exception:
+                    log.exception("не удалось уведомить владельца аккаунта %s", acc.id)
         if notify and prev_status != "dead":
             await _alert(bot, db, settings, acc, f"🔴 <b>Сессия слетела</b>: <code>{escape(detail or '')}</code>")
     else:   # временная ошибка: статус не меняем, пока нет подтверждения
@@ -52,6 +62,8 @@ async def record(bot: Bot, db: Database, settings: Settings, acc: AccountRecord,
 
 
 async def check_account(bot: Bot, db: Database, cipher, settings: Settings, acc: AccountRecord, notify: bool = True) -> tuple[str, str | None]:
+    if acc.id in await db.ended_account_ids():
+        return "ended", None
     status, detail = await check_session(settings.api_id, settings.api_hash, cipher.decrypt(acc.encrypted_session), acc.id)
     if status != "busy":
         await record(bot, db, settings, acc, status, detail, notify)
@@ -63,8 +75,17 @@ async def run_cycle(bot: Bot, db: Database, cipher, settings: Settings) -> dict[
     if _cycle_lock.locked():
         return None
     async with _cycle_lock:
-        stats = {"ok": 0, "dead": 0, "error": 0, "busy": 0}
+        for notification in await db.pending_handoff_notifications():
+            try:
+                await bot.send_message(notification["user_id"], handoff_text(notification["account_id"]), parse_mode="HTML")
+                await db.mark_handoff_notified(notification["account_id"])
+            except Exception:
+                log.exception("не удалось доставить уведомление %s", notification["account_id"])
+        stats = {"ok": 0, "dead": 0, "error": 0, "busy": 0, "ended": 0}
+        ended = await db.ended_account_ids()
         for acc in await db.all_accounts():
+            if acc.id in ended:                    # покупатель завершил сессию: бот к аккаунту больше не подключается
+                continue
             try:
                 status, _ = await check_account(bot, db, cipher, settings, acc)
                 stats[status] += 1
@@ -76,7 +97,7 @@ async def run_cycle(bot: Bot, db: Database, cipher, settings: Settings) -> dict[
 
 
 async def monitor_loop(bot: Bot, db: Database, cipher, settings: Settings) -> None:
-    interval = max(5, int(os.environ.get("HEALTH_INTERVAL_MIN", "30"))) * 60
+    interval = max(1, int(os.environ.get("HEALTH_INTERVAL_MIN", "1"))) * 60
     await asyncio.sleep(60)
     while True:
         try:

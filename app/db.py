@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS public.account_buyers (
     user_id BIGINT NOT NULL,
     granted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.account_buyers ADD COLUMN IF NOT EXISTS session_ended_at TIMESTAMPTZ;
+ALTER TABLE public.account_buyers ADD COLUMN IF NOT EXISTS handoff_notified_at TIMESTAMPTZ DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_account_buyers_user ON public.account_buyers (user_id);
 CREATE TABLE IF NOT EXISTS public.code_log (
     id BIGSERIAL PRIMARY KEY,
@@ -52,6 +54,26 @@ CREATE TABLE IF NOT EXISTS public.account_health (
     fails INTEGER NOT NULL DEFAULT 0,
     checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_ok_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS public.web_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    sid_hash TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    reauth_until TIMESTAMPTZ,
+    ip TEXT,
+    user_agent TEXT,
+    revoked BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE TABLE IF NOT EXISTS public.web_audit (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ip TEXT,
+    action TEXT NOT NULL,
+    target TEXT,
+    ok BOOLEAN NOT NULL DEFAULT TRUE,
+    detail TEXT
 );
 CREATE TABLE IF NOT EXISTS public.code_state (
     account_id BIGINT PRIMARY KEY,
@@ -377,3 +399,115 @@ class Database:
                 await conn.execute("DELETE FROM public.code_log WHERE account_id = $1", account_id)
                 await conn.execute("DELETE FROM public.code_state WHERE account_id = $1", account_id)
                 return bool(await conn.fetchval("DELETE FROM public.telegram_accounts WHERE id = $1 RETURNING id", account_id))
+
+    # ---------- веб-админка ----------
+    async def web_session_create(self, sid_hash: str, ttl_days: int, ip: str, ua: str, reauth_seconds: int = 300) -> int:
+        assert self._pool
+        return int(await self._pool.fetchval(
+            "INSERT INTO public.web_sessions (sid_hash, expires_at, ip, user_agent, reauth_until) "
+            "VALUES ($1, NOW() + make_interval(days => $2), $3, $4, NOW() + make_interval(secs => $5)) RETURNING id",
+            sid_hash, ttl_days, ip, ua[:300], float(reauth_seconds)))
+
+    async def web_session_get(self, sid_hash: str, idle_days: int) -> dict | None:
+        """Живая сессия: не отозвана, не истекла, не простаивала дольше idle_days. Заодно обновляет last_seen."""
+        assert self._pool
+        row = await self._pool.fetchrow(
+            "UPDATE public.web_sessions SET last_seen = NOW() WHERE sid_hash = $1 AND NOT revoked AND expires_at > NOW() "
+            "AND last_seen > NOW() - make_interval(days => $2) "
+            "RETURNING id, created_at, expires_at, reauth_until, ip", sid_hash, idle_days)
+        return dict(row) if row else None
+
+    async def web_session_reauth(self, sid_hash: str, seconds: int = 300) -> None:
+        assert self._pool
+        await self._pool.execute("UPDATE public.web_sessions SET reauth_until = NOW() + make_interval(secs => $2) WHERE sid_hash = $1",
+                                 sid_hash, float(seconds))
+
+    async def web_session_revoke(self, sid_hash: str) -> None:
+        assert self._pool
+        await self._pool.execute("UPDATE public.web_sessions SET revoked = TRUE WHERE sid_hash = $1", sid_hash)
+
+    async def web_session_revoke_id(self, session_id: int) -> bool:
+        assert self._pool
+        return bool(await self._pool.fetchval("UPDATE public.web_sessions SET revoked = TRUE WHERE id = $1 RETURNING id", session_id))
+
+    async def web_session_revoke_others(self, keep_sid_hash: str) -> int:
+        assert self._pool
+        res = await self._pool.execute("UPDATE public.web_sessions SET revoked = TRUE WHERE NOT revoked AND sid_hash <> $1", keep_sid_hash)
+        return int(res.split()[-1])
+
+    async def web_sessions_list(self, current_hash: str) -> list[dict]:
+        assert self._pool
+        rows = await self._pool.fetch(
+            "SELECT id, created_at, last_seen, expires_at, ip, user_agent, (sid_hash = $1) AS current FROM public.web_sessions "
+            "WHERE NOT revoked AND expires_at > NOW() ORDER BY last_seen DESC LIMIT 50", current_hash)
+        return [dict(r) for r in rows]
+
+    async def web_audit_add(self, ip: str, action: str, target: str | None = None, ok: bool = True, detail: str | None = None) -> None:
+        assert self._pool
+        await self._pool.execute("INSERT INTO public.web_audit (ip, action, target, ok, detail) VALUES ($1, $2, $3, $4, $5)",
+                                 ip, action, target, ok, (detail or "")[:300])
+
+    async def web_audit_list(self, limit: int = 100) -> list[dict]:
+        assert self._pool
+        rows = await self._pool.fetch("SELECT id, created_at, ip, action, target, ok, detail FROM public.web_audit ORDER BY id DESC LIMIT $1", limit)
+        return [dict(r) for r in rows]
+
+    async def code_log_list(self, limit: int = 100) -> list[dict]:
+        assert self._pool
+        rows = await self._pool.fetch(
+            "SELECT l.id, l.created_at, l.account_id, a.phone, l.user_id, l.ok FROM public.code_log l "
+            "LEFT JOIN public.telegram_accounts a ON a.id = l.account_id ORDER BY l.id DESC LIMIT $1", limit)
+        return [dict(r) for r in rows]
+
+    async def get_account_full(self, account_id: int) -> dict | None:
+        assert self._pool
+        row = await self._pool.fetchrow(
+            "SELECT a.id, a.telegram_id, a.phone, a.country, a.created_at, (a.twofa_hint_enc <> '') AS has_note, "
+            "COALESCE(h.status, 'unknown') AS health, h.detail AS health_detail, h.checked_at, h.last_ok_at, h.fails, "
+            "b.user_id AS buyer, b.granted_at, (pa.account_id IS NOT NULL) AS has_archive, pa.file_name AS archive_name, pa.size_bytes AS archive_size "
+            "FROM public.telegram_accounts a LEFT JOIN public.account_health h ON h.account_id = a.id "
+            "LEFT JOIN public.account_buyers b ON b.account_id = a.id LEFT JOIN public.account_private_archives pa ON pa.account_id = a.id "
+            "WHERE a.id = $1", account_id)
+        return dict(row) if row else None
+
+    # ---------- кабинет покупателя ----------
+    async def buyer_row(self, account_id: int) -> dict | None:
+        assert self._pool
+        row = await self._pool.fetchrow("SELECT user_id, granted_at, session_ended_at FROM public.account_buyers WHERE account_id = $1", account_id)
+        return dict(row) if row else None
+
+    async def mark_session_ended(self, account_id: int) -> bool:
+        assert self._pool
+        row = await self._pool.fetchrow(
+            "UPDATE public.account_buyers SET session_ended_at = NOW(), handoff_notified_at = NULL "
+            "WHERE account_id = $1 AND session_ended_at IS NULL RETURNING account_id", account_id)
+        return row is not None
+
+    async def pending_handoff_notifications(self) -> list[dict]:
+        assert self._pool
+        rows = await self._pool.fetch(
+            "SELECT account_id, user_id FROM public.account_buyers "
+            "WHERE session_ended_at IS NOT NULL AND handoff_notified_at IS NULL LIMIT 100")
+        return [dict(row) for row in rows]
+
+    async def mark_handoff_notified(self, account_id: int) -> None:
+        assert self._pool
+        await self._pool.execute(
+            "UPDATE public.account_buyers SET handoff_notified_at = NOW() "
+            "WHERE account_id = $1 AND session_ended_at IS NOT NULL", account_id)
+
+    async def buyer_list(self, user_id: int) -> list[dict]:
+        assert self._pool
+        rows = await self._pool.fetch(
+            "SELECT a.id, a.phone, a.country, b.granted_at, b.session_ended_at FROM public.account_buyers b "
+            "JOIN public.telegram_accounts a ON a.id = b.account_id WHERE b.user_id = $1 ORDER BY b.granted_at DESC LIMIT 50", user_id)
+        return [dict(r) for r in rows]
+
+    async def ended_account_ids(self) -> set[int]:
+        assert self._pool
+        rows = await self._pool.fetch("SELECT account_id FROM public.account_buyers WHERE session_ended_at IS NOT NULL")
+        return {r["account_id"] for r in rows}
+
+    async def has_archive(self, account_id: int) -> bool:
+        assert self._pool
+        return bool(await self._pool.fetchval("SELECT 1 FROM public.account_private_archives WHERE account_id = $1", account_id))

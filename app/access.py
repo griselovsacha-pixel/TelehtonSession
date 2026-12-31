@@ -6,8 +6,9 @@ from aiogram import BaseMiddleware, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery, Message, WidgetQuery
 
+from app import ui
 from app.config import Settings
 from app.db import Database
 
@@ -53,19 +54,26 @@ class AccessMiddleware(BaseMiddleware):
             if isinstance(event, Message):
                 if event.chat.type == "private":
                     cmd = _command(event)
-                    permitted = staff or cmd == "/id" or (cmd in ("/start", "/my") and await db.has_accounts(uid))
+                    in_problem = False
+                    if not staff and not cmd and data.get("state") is not None:           # покупатель пишет описание проблемы
+                        in_problem = await data["state"].get_state() in {"BuyerFSM:problem", "GenerateFSM:phone", "GenerateFSM:code", "GenerateFSM:password"}
+                    permitted = staff or cmd == "/id" or in_problem or (cmd in ("/start", "/my", "/generate", "/cancel") and await db.has_accounts(uid))
             elif isinstance(event, CallbackQuery):
                 data_cb = event.data or ""
                 in_private = isinstance(event.message, Message) and event.message.chat.type == "private"
-                inline_code = bool(event.inline_message_id) and data_cb.startswith("code:")   # у inline-сообщений нет .message
+                claim = bool(event.inline_message_id) and data_cb.startswith("claim:")   # у inline-сообщений нет .message
                 if staff:
-                    permitted = in_private or inline_code
-                else:
-                    permitted = data_cb.startswith("code:") and (in_private or inline_code)    # владение проверит обработчик
+                    permitted = in_private or claim
+                else:                                                                    # владение проверяют сами обработчики
+                    permitted = (data_cb.startswith(("my:", "rq:", "rp:", "gen:")) and in_private) or data_cb.startswith("claim:")
+            elif isinstance(event, WidgetQuery):
+                permitted = uid == settings.admin_id and event.chat is not None and event.chat.type == "private" and event.chat.id == uid
             elif isinstance(event, InlineQuery):
                 permitted = staff or await db.has_accounts(uid)
         if not permitted:
-            if isinstance(event, CallbackQuery):
+            if isinstance(event, WidgetQuery):
+                await data["bot"].answer_widget_query(widget_query_id=event.id, data='{"error":"forbidden"}')
+            elif isinstance(event, CallbackQuery):
                 await event.answer("Доступ запрещён.", show_alert=True)
             elif isinstance(event, InlineQuery):
                 await event.answer([], cache_time=0, is_personal=True)
@@ -76,14 +84,16 @@ class AccessMiddleware(BaseMiddleware):
 
 
 def admin_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🗂 Панель аккаунтов", callback_data="pn:l:all:0")],
+    return ui.decorate(InlineKeyboardMarkup(inline_keyboard=[
+        [ui.button("Аккаунты", "pn:l:all:0", style="primary")],
         [InlineKeyboardButton(text="Аккаунты (редактор)", callback_data="account:list:0")],
+        [InlineKeyboardButton(text="✨ Создать tdata / строку", callback_data="gen:menu")],
         [InlineKeyboardButton(text="Добавить пользователя", callback_data="access:add")],
         [InlineKeyboardButton(text="Удалить пользователя", callback_data="access:remove")],
         [InlineKeyboardButton(text="Список пользователей", callback_data="access:list")],
+        [ui.button("Оформление и проверка", "ui:appearance", role="settings")],
         [InlineKeyboardButton(text="Закрыть", callback_data="access:close")],
-    ])
+    ]))
 
 
 def is_admin(message: Message, settings: Settings) -> bool:
@@ -99,7 +109,7 @@ async def admin_menu(message: Message, state: FSMContext, settings: Settings) ->
         await message.answer("Только администратор может управлять доступом.")
         return
     await state.clear()
-    await message.answer("Админка: аккаунты и доступ", reply_markup=admin_keyboard())
+    await ui.send(message, ui.ScreenText("<b>Управление аккаунтами</b>", '<h2>' + ui.title("settings", "Управление аккаунтами") + '</h2>'), admin_keyboard())
 
 
 async def admin_action(query: CallbackQuery, state: FSMContext, settings: Settings) -> None:
@@ -163,6 +173,7 @@ def register_access_admin(router: Router) -> None:
     router.message.outer_middleware(middleware)
     router.callback_query.outer_middleware(middleware)
     router.inline_query.outer_middleware(middleware)
+    router.widget_query.outer_middleware(middleware)
     router.message.register(admin_menu, Command("admin"))
     router.callback_query.register(
         admin_action, F.data.in_({"access:add", "access:remove", "access:list", "access:close"})

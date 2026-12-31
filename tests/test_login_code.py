@@ -1,18 +1,5 @@
-import sys, types
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as M
-
-for name in ("telethon", "telethon.errors", "telethon.sessions", "aiogram"):   # тест чистой логики, без сетевых библиотек
-    if name not in sys.modules:
-        try:
-            __import__(name)
-        except ImportError:
-            sys.modules[name] = types.ModuleType(name)
-sys.modules["aiogram"].Bot = object
-sys.modules["telethon"].TelegramClient = object
-sys.modules["telethon"].events = types.SimpleNamespace()
-sys.modules["telethon.errors"].SessionPasswordNeededError = Exception
-sys.modules["telethon.sessions"].StringSession = object
 
 from app.telethon_mgr import parse_login_code, pick_fresh_code  # noqa: E402
 

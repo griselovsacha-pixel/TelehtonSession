@@ -166,3 +166,26 @@ async def check_session(api_id: int, api_hash: str, session_string: str, account
                 await client.disconnect()
             except Exception:  # noqa: BLE001
                 pass
+
+
+async def logout_session(api_id: int, api_hash: str, session_string: str, account_id: int) -> str:
+    """Завершает НАШУ сессию (после этого доступ продавца к аккаунту невозможен; вход покупателя остаётся).
+    Возвращает 'ended' | 'already' (сессия и так мертва) | 'busy' | 'error'."""
+    lock = _locks.setdefault(account_id, asyncio.Lock())
+    if lock.locked():
+        return "busy"
+    async with lock:
+        client = TelegramClient(StringSession(session_string), api_id, api_hash)
+        try:
+            await asyncio.wait_for(client.connect(), timeout=30)
+            if not await client.is_user_authorized():
+                return "already"
+            await asyncio.wait_for(client.log_out(), timeout=30)
+            return "ended"
+        except Exception as e:  # noqa: BLE001
+            return "already" if type(e).__name__ in {"SessionRevokedError", "AuthKeyUnregisteredError", "SessionExpiredError"} else "error"
+        finally:
+            try:
+                await client.disconnect()
+            except Exception:  # noqa: BLE001
+                pass

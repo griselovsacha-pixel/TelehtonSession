@@ -15,6 +15,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     CallbackQuery,
 )
+from app import ui
 from app.config import Settings
 from app.crypto import Cipher
 from app.db import Database
@@ -22,11 +23,19 @@ from app.access import register_access_admin
 from app.account_admin import archive_offer, register_account_admin
 from app.sales import register_sales
 from app.panel import register_panel
-from app.monitor import record
-from app.telethon_mgr import LoginSession, SessionDead, is_waiting, listen_777000_once, wait_for_login_code
+from app.buyer import btn, claim_card, register_buyer, send_list, show_card
+from app.telethon_mgr import LoginSession, listen_777000_once
+
+from app.generate import register_generate
+from app.ui_admin import register_ui_admin
+from app.widgets import register_widgets
 
 router = Router()
+register_ui_admin(router)
+register_widgets(router)
+register_generate(router)
 register_sales(router)
+register_buyer(router)
 register_panel(router)
 register_access_admin(router)
 register_account_admin(router)
@@ -62,11 +71,13 @@ async def cmd_start(
     if not is_private(message):
         await message.answer("Доступ запрещён.")
         return
-    if not is_allowed(user_id, settings):          # покупатель: только свои аккаунты, без сессий и T-data
-        if payload or not await db.has_accounts(user_id):
-            await message.answer("Доступ запрещён.")
+    if not is_allowed(user_id, settings):          # покупатель: только свои аккаунты
+        if payload.startswith("acc_") and payload[4:].isdecimal() and len(payload) < 24 and await db.has_accounts(user_id):
+            await show_card(message, db, cipher, int(payload[4:]), user_id)
+        elif not payload and await db.has_accounts(user_id):
+            await send_list(message, db, user_id)
         else:
-            await _send_my(message, db, user_id)
+            await message.answer("Доступ запрещён.")
         return
 
     if payload.startswith("sess_"):
@@ -112,7 +123,15 @@ async def cmd_start(
         await message.answer(f"Проверяю/слушаю 777000 для <code>{acc.phone}</code> (до 5 минут).", parse_mode="HTML")
         return
 
-    await message.answer("Команды: /add — добавить аккаунт. Поиск: inline <code>@bot_username</code>.", parse_mode="HTML")
+    from app.access import admin_keyboard
+    if user_id == settings.admin_id:
+        await ui.send(message, ui.ScreenText("<b>Управление аккаунтами</b>", '<h2>' + ui.title("settings", "Управление аккаунтами") + '</h2>'), admin_keyboard())
+    else:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [ui.button("Добавить аккаунт", "staff:add", style="primary", role="add")],
+            [ui.button("Создать tdata / строку", "gen:menu")],
+            [InlineKeyboardButton(text="Найти аккаунт в чате", switch_inline_query="")]])
+        await ui.send(message, "<b>Аккаунты</b>", keyboard)
 
 
 @router.message(Command("id"))
@@ -120,24 +139,9 @@ async def cmd_id(message: Message) -> None:
     await message.answer(f"Ваш Telegram ID: <code>{message.from_user.id}</code>", parse_mode="HTML")
 
 
-async def _send_my(message: Message, db: Database, user_id: int) -> None:
-    accs = await db.buyer_accounts(user_id, "", 50)
-    if not accs:
-        await message.answer("У вас пока нет выданных аккаунтов.")
-        return
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"🔑 №{a.id} · {a.phone}", callback_data=f"code:{a.id}")] for a in accs])
-    await message.answer("<b>Ваши аккаунты</b>\nНажмите на аккаунт, чтобы получить код входа.", parse_mode="HTML", reply_markup=kb)
-
-
-@router.message(Command("my"))
-async def cmd_my(message: Message, db: Database) -> None:
-    await _send_my(message, db, message.from_user.id)
-
-
-@router.callback_query(F.data == "pn:add")
+@router.callback_query(F.data.in_({"pn:add", "staff:add"}))
 async def panel_add(query: CallbackQuery, state: FSMContext, settings: Settings) -> None:
-    if query.from_user.id != settings.admin_id or not isinstance(query.message, Message):
+    if not is_allowed(query.from_user.id, settings) or not isinstance(query.message, Message) or query.message.chat.type != "private":
         await query.answer("Только для администратора.", show_alert=True)
         return
     await query.answer()
@@ -221,109 +225,25 @@ async def step_hint(message: Message, state: FSMContext, db: Database, cipher: C
 
 
 @router.inline_query()
-async def inline_search(query: InlineQuery, db: Database, cipher: Cipher, settings: Settings, is_staff: bool) -> None:
+async def inline_search(query: InlineQuery, db: Database, settings: Settings, is_staff: bool) -> None:
+    """Админ: заготовки-карточки СВОБОДНЫХ аккаунтов (кнопка «Забрать», без данных в чате).
+    Покупатель: свои аккаунты со ссылкой в бота."""
     uid = query.from_user.id
-    accounts = await db.search_accounts(query.query) if is_staff else await db.buyer_accounts(uid, query.query)
-    owners = await db.buyers_map([a.id for a in accounts]) if is_staff else {}
     results: list[InlineQueryResultArticle] = []
-    for acc in accounts:
-        hint = cipher.decrypt(acc.twofa_hint_enc) if acc.twofa_hint_enc else "—"
-        sold = f" · выдан {owners[acc.id]}" if acc.id in owners else (" · свободен" if is_staff else "")
-        results.append(
-            InlineQueryResultArticle(
-                id=str(acc.id),
-                title=f"📦 Аккаунт №{acc.id} · {acc.phone}",
-                description=f"{acc.country} · ID: {acc.telegram_id}{sold}",
-                input_message_content=InputTextMessageContent(
-                message_text="Открой бота, чтобы получить свой акаунт."
-                                               ),
-reply_markup=_open_bot_kb(settings.bot_username),
-            )
-        )
-    await query.answer(results, cache_time=1, is_personal=True)
-
-
-def _inline_card(acc, hint: str, staff: bool = True) -> str:
-    head = (
-        f"<b>📦 Аккаунт №{acc.id}</b>\n"
-        "━━━━━━━━━━━━━━━━━━━\n\n"
-        f"number : <code>{escape(acc.phone)}</code>\n\n"
-    )
-    if not staff:
-        return head + f"2fa : <code>{escape(hint)}</code>\n\nНажмите «Код», затем запросите вход в приложении Telegram."
-    return head + (
-        f"id : <code>{acc.telegram_id}</code>\n\n"
-        f"2fa (заметка) : <code>{escape(hint)}</code>\n\n"
-        "session string : доступна в личном чате бота\n\n"
-        "⚠️ Строка сессии даёт полный доступ к аккаунту — никому не пересылай."
-    )
-
-
-def _inline_kb(acc_id: int, bot_username: str, again: bool = False, staff: bool = True) -> InlineKeyboardMarkup:
-    code_btn = InlineKeyboardButton(text="🔄 Новый код" if again else "🔑 Код 777000", callback_data=f"code:{acc_id}")
-    if not staff:
-        return InlineKeyboardMarkup(inline_keyboard=[[code_btn]])
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [code_btn, InlineKeyboardButton(text="Сессия в ЛС", url=f"https://t.me/{bot_username}?start=sess_{acc_id}")],
-        [InlineKeyboardButton(text="📦 Получить T-data", url=f"https://t.me/{bot_username}?start=archive_{acc_id}")],
-    ])
-def _open_bot_kb(bot_username: str) -> InlineKeyboardMarkup:
-    button = InlineKeyboardButton(
-        text="Получить акаунт",
-        url=f"https://t.me/{bot_username.lstrip('@')}",
-    )
-    return InlineKeyboardMarkup(inline_keyboard=[[button]])
-
-
-async def _edit_card(query: CallbackQuery, bot: Bot, text: str, kb: InlineKeyboardMarkup) -> None:
-    try:
-        if query.inline_message_id:
-            await bot.edit_message_text(text, inline_message_id=query.inline_message_id, parse_mode="HTML", reply_markup=kb)
-        elif query.message:
-            await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    except TelegramBadRequest as e:
-        if "not modified" not in str(e):
-            raise
-
-
-CODE_LIMIT_PER_HOUR = 8     # для покупателей; staff без лимита
-
-
-@router.callback_query(F.data.regexp(r"^code:[1-9][0-9]{0,17}$"))
-async def code_in_place(query: CallbackQuery, bot: Bot, db: Database, cipher: Cipher, settings: Settings, is_staff: bool) -> None:
-    """Код выдаётся прямо в сообщении (inline или в личке): карточка редактируется на месте."""
-    uid = query.from_user.id
-    acc = await db.get_account(int(query.data.removeprefix("code:")))
-    # Чужой аккаунт покупателю не отдаём, и существование аккаунта не раскрываем.
-    if not acc or not (is_staff or await db.is_buyer(uid, acc.id)):
-        await query.answer("Нет доступа к этому аккаунту", show_alert=True)
-        return
-    if is_waiting(acc.id):
-        await query.answer("Аккаунт сейчас занят (идёт ожидание кода или проверка). Повторите через минуту.", show_alert=True)
-        return
-    if not is_staff and await db.recent_code_requests(acc.id, uid, 60) >= CODE_LIMIT_PER_HOUR:
-        await query.answer("Слишком много запросов за час. Попробуйте позже.", show_alert=True)
-        return
-    await query.answer("Ищу код…")
-    hint = cipher.decrypt(acc.twofa_hint_enc) if acc.twofa_hint_enc else "—"
-    card = _inline_card(acc, hint, is_staff)
-    await _edit_card(query, bot, card + "\n\n⏳ <b>Жду код от 777000</b> (до 5 минут). Запросите вход в приложении.",
-                     _inline_kb(acc.id, settings.bot_username, staff=is_staff))
-    ok = False
-    try:
-        res = await wait_for_login_code(settings.api_id, settings.api_hash, cipher.decrypt(acc.encrypted_session),
-                                        acc.id, await db.get_last_code_msg(acc.id), 300)
-    except SessionDead:
-        await record(bot, db, settings, acc, "dead", "not authorized")     # админ получит оповещение
-        result = "❌ Сессия аккаунта слетела, код получить нельзя. Напишите продавцу."
-    except Exception as e:  # noqa: BLE001
-        result = f"❌ Ошибка: {escape(type(e).__name__)}"
+    if is_staff:
+        accounts = await db.search_accounts(query.query, 30)
+        owners = await db.buyers_map([a.id for a in accounts])
+        for acc in [a for a in accounts if a.id not in owners][:15]:
+            text, kb = claim_card(acc)
+            results.append(InlineQueryResultArticle(
+                id=str(acc.id), title=f"📦 №{acc.id} · {acc.country}", description=f"{acc.phone} · свободен — отправить карточку покупателю",
+                input_message_content=InputTextMessageContent(message_text=text, parse_mode="HTML"), reply_markup=kb))
     else:
-        if res:
-            ok = True
-            await db.set_last_code_msg(acc.id, res[1])
-            result = f"🔑 Код: <code>{res[0]}</code>\n<i>{datetime.now(timezone.utc).strftime('%H:%M:%S')} UTC</i>"
-        else:
-            result = "⌛ Новый код не пришёл за 5 минут."
-    await db.log_code_request(acc.id, uid, ok)
-    await _edit_card(query, bot, card + "\n\n" + result, _inline_kb(acc.id, settings.bot_username, again=True, staff=is_staff))
+        for r in (await db.buyer_list(uid))[:15]:
+            if query.query and query.query.strip().lower() not in f"{r['phone']} {r['country']} {r['id']}".lower():
+                continue
+            results.append(InlineQueryResultArticle(
+                id=str(r["id"]), title=f"{'🔒' if r['session_ended_at'] else '🟢'} №{r['id']} · {r['country']}", description="Открыть в боте",
+                input_message_content=InputTextMessageContent(message_text=f"📦 Аккаунт №{r['id']}", parse_mode="HTML"),
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[ui.button("Открыть в боте", url=f"https://t.me/{settings.bot_username}?start=acc_{r['id']}", premium=False)]])))
+    await query.answer(results, cache_time=1, is_personal=True)

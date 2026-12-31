@@ -1,0 +1,33 @@
+<style>
+body{margin:0;color:var(--tg-theme-text-color);background:var(--tg-theme-bg-color);font-family:system-ui,sans-serif}
+h2{font-size:18px;margin:0 0 16px}.total{font-size:36px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}.cell{padding:12px;border-radius:12px;background:var(--tg-theme-secondary-bg-color)}
+.label{color:var(--tg-theme-hint-color);font-size:12px}.value{font-size:20px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+button{width:100%;min-height:44px}#status{font-size:12px;color:var(--tg-theme-hint-color);margin:8px 0 0;min-height:16px}
+</style>
+<h2>Аккаунты</h2><div class="total" id="total">—</div>
+<div class="grid"><div class="cell"><div class="label">Сессия доступна</div><div class="value" id="ok">—</div></div><div class="cell"><div class="label">Выдано</div><div class="value" id="sold">—</div></div></div>
+<button id="refresh">Обновить</button><p id="status"></p>
+<script>
+const W=TelegramWidget, el=id=>document.getElementById(id), button=el('refresh');
+let revision=-1;
+function draw(raw){
+  try{
+    const s=JSON.parse(raw);
+    if(s.v!==1 || ![s.total,s.ok,s.dead,s.sold,s.r].every(n=>Number.isSafeInteger(n)&&n>=0) || s.ok+s.dead>s.total || s.sold>s.total)throw Error();
+    if(s.r<revision)return true;
+    revision=s.r;
+    el('total').textContent=s.total;el('ok').textContent=s.ok;el('sold').textContent=s.sold;
+    el('status').textContent='Сессия недоступна: '+s.dead;return true;
+  }catch(e){el('status').textContent='Данные недоступны. Откройте /panel';return false;}
+}
+W.onEvent('chatDataChanged',()=>draw(W.chatData));
+button.addEventListener('click',()=>{
+  if(button.disabled)return;
+  button.disabled=true;button.textContent='Обновляем…';
+  function finish(ok){button.disabled=false;button.textContent=ok?'Обновить':'Повторить';if(!ok)el('status').textContent='Не удалось обновить данные';}
+  try{W.request('v1:overview').then(answer=>{if(!answer.result){finish(false);return;}finish(draw(answer.result));},()=>finish(false));}
+  catch(e){finish(false);}
+});
+draw(W.chatData);W.ready();
+</script>

@@ -1,0 +1,110 @@
+{
+  "pack": "tgiosicons",
+  "source": "https://emoji.wivvi.net/emoji.json",
+  "catalog_checked_at": "2026-12-31",
+  "bot_api_verified": false,
+  "roles": {
+    "account": {
+      "id": "6035084557378654059",
+      "alternative": "👤",
+      "name": "Профиль",
+      "preview": "https://emoji.wivvi.net/tgs/6035084557378654059.tgs"
+    },
+    "list": {
+      "id": "5766994197705921104",
+      "alternative": "🗂",
+      "name": "Список",
+      "preview": "https://emoji.wivvi.net/tgs/5766994197705921104.tgs"
+    },
+    "message": {
+      "id": "6030784887093464891",
+      "alternative": "💬",
+      "name": "Сообщение",
+      "preview": "https://emoji.wivvi.net/tgs/6030784887093464891.tgs"
+    },
+    "login": {
+      "id": "6032608126480421344",
+      "alternative": "👤",
+      "name": "Человек вход",
+      "preview": "https://emoji.wivvi.net/tgs/6032608126480421344.tgs"
+    },
+    "lock": {
+      "id": "6037249452824072506",
+      "alternative": "🔒",
+      "name": "Замок закрытый",
+      "preview": "https://emoji.wivvi.net/tgs/6037249452824072506.tgs"
+    },
+    "logout": {
+      "id": "6035130900075777681",
+      "alternative": "🚪",
+      "name": "Выйти",
+      "preview": "https://emoji.wivvi.net/tgs/6035130900075777681.tgs"
+    },
+    "archive": {
+      "id": "6041730074376410123",
+      "alternative": "📥",
+      "name": "Архив",
+      "preview": "https://emoji.wivvi.net/tgs/6041730074376410123.tgs"
+    },
+    "document": {
+      "id": "6050643982646513651",
+      "alternative": "📄",
+      "name": "Документ строки",
+      "preview": "https://emoji.wivvi.net/tgs/6050643982646513651.tgs"
+    },
+    "help": {
+      "id": "6030848053177486888",
+      "alternative": "❓",
+      "name": "Вопрос",
+      "preview": "https://emoji.wivvi.net/tgs/6030848053177486888.tgs"
+    },
+    "refresh": {
+      "id": "6030657343744644592",
+      "alternative": "🔁",
+      "name": "Повтор",
+      "preview": "https://emoji.wivvi.net/tgs/6030657343744644592.tgs"
+    },
+    "success": {
+      "id": "5774022692642492953",
+      "alternative": "✅",
+      "name": "Галочка",
+      "preview": "https://emoji.wivvi.net/tgs/5774022692642492953.tgs"
+    },
+    "settings": {
+      "id": "6032742198179532882",
+      "alternative": "⚙",
+      "name": "Настройки",
+      "preview": "https://emoji.wivvi.net/tgs/6032742198179532882.tgs"
+    },
+    "search": {
+      "id": "6032850693348399258",
+      "alternative": "🔎",
+      "name": "Поиск",
+      "preview": "https://emoji.wivvi.net/tgs/6032850693348399258.tgs"
+    },
+    "edit": {
+      "id": "6039779802741739617",
+      "alternative": "✏️",
+      "name": "Редактировать",
+      "preview": "https://emoji.wivvi.net/tgs/6039779802741739617.tgs"
+    },
+    "delete": {
+      "id": "6039522349517115015",
+      "alternative": "🗑",
+      "name": "Мусорный бак",
+      "preview": "https://emoji.wivvi.net/tgs/6039522349517115015.tgs"
+    },
+    "add": {
+      "id": "5882207227997066107",
+      "alternative": "➕",
+      "name": "Добавить ещё",
+      "preview": "https://emoji.wivvi.net/tgs/5882207227997066107.tgs"
+    },
+    "back": {
+      "id": "5960671702059848143",
+      "alternative": "⬅️",
+      "name": "Назад",
+      "preview": "https://emoji.wivvi.net/tgs/5960671702059848143.tgs"
+    }
+  }
+}

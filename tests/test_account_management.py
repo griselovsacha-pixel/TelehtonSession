@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiogram import Bot, Dispatcher, Router
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import GetFile, SendDocument, SendMessage
+from aiogram.methods import GetFile, SendDocument, SendMessage, SendRichMessage
 from aiogram.types import CallbackQuery, Chat, Document, File, Message, Update, User
 from cryptography.fernet import Fernet
 
@@ -103,7 +103,7 @@ class RecordingSession(BaseSession):
         if isinstance(method, GetFile):
             return File(file_id=method.file_id, file_unique_id="test", file_path="test/archive.zip",
                         file_size=len(self.payload))
-        if isinstance(method, (SendMessage, SendDocument)):
+        if isinstance(method, (SendMessage, SendDocument, SendRichMessage)):
             return Message(message_id=900, date=datetime.now(timezone.utc),
                            chat=Chat(id=int(method.chat_id), type="private"))
         return True
@@ -164,7 +164,7 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admin_edits_phone_country_and_encrypted_note(self):
         await self.send(1, "/admin")
-        self.assertIn("Аккаунты", str(self.messages()[-1].reply_markup))
+        self.assertIn("Аккаунты", [call for call in self.session.calls if isinstance(call, SendRichMessage)][-1].rich_message.html)
         await self.send(1, action="account:list:0")
         await self.send(1, action="account:view:2")
         for field, value in [("phone", "+12362489605"), ("country", "<New & place>"), ("note", "<private note>")]:

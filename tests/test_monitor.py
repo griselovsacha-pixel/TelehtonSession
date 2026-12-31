@@ -31,12 +31,21 @@ from app.telethon_mgr import classify_exception  # noqa: E402
 class FakeDB:
     def __init__(self):
         self.health = {}
+        self.ended = set()
 
     async def get_health(self, i):
         return self.health.get(i)
 
     async def set_health(self, i, status, detail, fails):
         self.health[i] = {"status": status, "detail": detail, "fails": fails}
+
+    async def mark_session_ended(self, i):
+        fresh = i not in self.ended
+        self.ended.add(i)
+        return fresh
+
+    async def mark_handoff_notified(self, i):
+        pass
 
     async def get_buyer(self, i):
         return 777
@@ -63,11 +72,11 @@ def test_dead_alert_only_once_and_recovery():
     run(db, bot, "ok")
     assert bot.sent == []
     run(db, bot, "dead", "AuthKeyUnregisteredError")
-    assert len(bot.sent) == 1 and "слетела" in bot.sent[0] and "777" in bot.sent[0]
+    assert len(bot.sent) == 2 and "слетела" in bot.sent[1] and "777" in bot.sent[1]
     run(db, bot, "dead", "AuthKeyUnregisteredError")
-    assert len(bot.sent) == 1                       # повторно не спамим
+    assert len(bot.sent) == 2                       # повторно не спамим
     run(db, bot, "ok")
-    assert len(bot.sent) == 2 and "снова жив" in bot.sent[1]
+    assert len(bot.sent) == 3 and "снова жив" in bot.sent[2]
 
 
 def test_network_errors_never_mark_dead():
@@ -90,3 +99,16 @@ def test_classify():
     assert classify_exception(AuthKeyUnregisteredError()) == ("dead", "AuthKeyUnregisteredError")
     assert classify_exception(FloodWaitError()) == ("error", "FloodWaitError")
     assert classify_exception(ConnectionError()) == ("error", "ConnectionError")
+
+
+def test_ban_does_not_finish_handoff():
+    db, bot = FakeDB(), FakeBot()
+    run(db, bot, "dead", "UserDeactivatedBanError")
+    assert not db.ended
+    assert len(bot.sent) == 1
+
+
+def test_network_does_not_finish_handoff():
+    db, bot = FakeDB(), FakeBot()
+    run(db, bot, "error", "timeout")
+    assert not db.ended

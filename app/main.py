@@ -1,12 +1,14 @@
 import asyncio
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
+from app import ui
 from app.config import load_settings
 from app.crypto import Cipher
 from app.db import Database
 from app.handlers import router
 from app.health import start_health_server
 from app.monitor import monitor_loop
+from app.generate import close_pending
 
 
 async def main() -> None:
@@ -15,8 +17,9 @@ async def main() -> None:
     db = Database(settings.database_url)
     await db.connect()
 
-    runner = await start_health_server(settings.port)
     bot = Bot(token=settings.bot_token)
+    await ui.initialize(bot, settings.admin_id)
+    runner = await start_health_server(settings.port)
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
@@ -25,6 +28,7 @@ async def main() -> None:
         await dp.start_polling(bot, db=db, cipher=cipher, settings=settings)
     finally:
         monitor.cancel()
+        await close_pending()
         await runner.cleanup()
         await db.close()
         await bot.session.close()

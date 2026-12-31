@@ -12,6 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message
 
+from app import ui
 from app.config import Settings
 from app.crypto import Cipher
 from app.db import Database
@@ -81,7 +82,7 @@ async def card(db: Database, cipher: Cipher, settings: Settings, acc_id: int) ->
     buyer = await db.get_buyer(acc_id)
     meta = await db.get_account_metadata(acc_id, settings.admin_id) or {}
     st = h.get("status", "unknown")
-    label = {"ok": "жив", "dead": "СЛЕТЕЛ", "unknown": "не проверялся"}[st]
+    label = {"ok": "доступна", "dead": "недоступна", "unknown": "не проверялась"}.get(st, "неизвестно")
     lines = [f"<b>{ICON[st]} Аккаунт №{acc.id}</b>", "━━━━━━━━━━━━━━━━━━━",
              f"number : <code>{escape(acc.phone)}</code>", f"id : <code>{acc.telegram_id}</code>", f"страна : {escape(acc.country)}",
              f"статус : <b>{label}</b>, проверен {ago(h.get('checked_at'))}"]
@@ -89,18 +90,27 @@ async def card(db: Database, cipher: Cipher, settings: Settings, acc_id: int) ->
         lines.append(f"причина : <code>{escape(h['detail'])}</code>")
     if h.get("fails"):
         lines.append(f"⚠️ проверок без связи подряд: {h['fails']} ({escape(h.get('detail') or '')})")
-    lines.append(f"покупатель : <code>{buyer}</code>" if buyer else "покупатель : — (свободен)")
+    brow = await db.buyer_row(acc_id)
+    lines.append((f"покупатель : <code>{buyer}</code>" + (" · 🔒 сессия завершена" if brow and brow["session_ended_at"] else "")) if buyer else "покупатель : — (свободен)")
     lines.append(f"добавлен : {acc.created_at:%d.%m.%Y}")
     lines.append(f"T-data : {'загружена' if meta.get('has_private_archive') else 'нет'}")
-    return "\n".join(lines), card_kb(acc_id, st, buyer, bool(meta.get("has_private_archive")))
+    plain = "\n".join(lines)
+    body = ('<h2>' + ui.title("account", f"Аккаунт №{acc.id}") + '</h2>'
+            + ui.table([("Номер", f"<code>{escape(acc.phone)}</code>"),
+                        ("Telegram ID", f"<code>{acc.telegram_id}</code>"),
+                        ("Страна", escape(acc.country)), ("Статус сессии", escape(label)),
+                        ("Проверен", escape(ago(h.get("checked_at")))),
+                        ("Покупатель", f"<code>{buyer}</code>" if buyer else "не назначен"),
+                        ("tdata", "загружена" if meta.get("has_private_archive") else "нет")]))
+    if brow and brow["session_ended_at"]:
+        body += '<p>Сессия бота завершена. Мониторинг отключён.</p>'
+    if h.get("detail"):
+        body += '<details><summary>Результат проверки</summary><p><code>' + escape(h["detail"]) + '</code></p></details>'
+    return ui.ScreenText(plain, body), card_kb(acc_id, st, buyer, bool(meta.get("has_private_archive")))
 
 
 async def edit(query: CallbackQuery, text: str, kb: Kb) -> None:
-    try:
-        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    except TelegramBadRequest as e:
-        if "not modified" not in str(e):
-            raise
+    await ui.edit(query.message, text, kb)
 
 
 async def show_list(target: Message | CallbackQuery, db: Database, flt: str, offset: int = 0) -> None:
@@ -109,11 +119,17 @@ async def show_list(target: Message | CallbackQuery, db: Database, flt: str, off
     title = dict(FILTERS)[flt]
     text = (f"<b>🗂 Аккаунты</b>  ·  {title}\n🟢 {st['ok']}   🔴 {st['dead']}   ⚪ {st['total'] - st['ok'] - st['dead']}   |   👤 продано {st['sold']} из {st['total']}"
             + ("" if rows else "\n\nПусто."))
+    body = ('<h2>' + ui.title("list", "Аккаунты") + '</h2><p>' + escape(title) + '</p>'
+            + ui.table([("Всего", str(st["total"])), ("Сессия доступна", str(st["ok"])),
+                        ("Сессия недоступна", str(st["dead"])), ("Выдано", str(st["sold"]))]))
+    if not rows:
+        body += '<p>По этому фильтру аккаунтов нет.</p>'
+    text = ui.ScreenText(text, body)
     kb = list_kb(rows, flt, offset)
     if isinstance(target, CallbackQuery):
         await edit(target, text, kb)
     else:
-        await target.answer(text, parse_mode="HTML", reply_markup=kb)
+        await ui.send(target, text, kb)
 
 
 def _admin_ok(user_id: int, settings: Settings) -> bool:
@@ -164,7 +180,9 @@ async def panel_cb(query: CallbackQuery, state: FSMContext, bot: Bot, db: Databa
         await query.answer("Проверяю…")
         status, detail = await check_account(bot, db, cipher, settings, acc, notify=False)
         if status == "busy":
-            await query.answer("Аккаунт занят (идёт ожидание кода), попробуйте позже.", show_alert=True)
+            await query.message.answer("Сейчас бот ожидает код. Проверьте сессию позже.")
+        elif status == "ended":
+            await query.message.answer("Сессия бота завершена. Проверка отключена.")
         c = await card(db, cipher, settings, acc_id)
         await edit(query, *c)
     elif act == "2fa":
@@ -210,7 +228,7 @@ async def panel_cb(query: CallbackQuery, state: FSMContext, bot: Bot, db: Databa
     elif act == "del":
         await query.answer()
         await edit(query, f"🗑 Удалить аккаунт №{acc.id} (<code>{escape(acc.phone)}</code>) вместе с сессией и данными?\n<b>Это необратимо.</b>",
-                   Kb(inline_keyboard=[[Btn(text="Да, удалить", callback_data=f"pn:delc:{acc_id}"), Btn(text="Отмена", callback_data=f"pn:v:{acc_id}")]]))
+                   Kb(inline_keyboard=[[ui.button("Удалить аккаунт", f"pn:delc:{acc_id}", style="danger"), Btn(text="Отмена", callback_data=f"pn:v:{acc_id}")]]))
     elif act == "delc":
         ok = await db.delete_account(acc_id)
         await query.answer("Удалён" if ok else "Не найден", show_alert=True)
