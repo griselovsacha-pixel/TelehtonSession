@@ -47,21 +47,25 @@ function openBot(payload=''){
   if(tg?.initData)tg.openTelegramLink(url);else window.open(url,'_blank','noopener,noreferrer');
 }
 function catalog(){
- return `<div class="welcome"><p>Добро пожаловать в Harledy</p><span class="line"></span></div>${hero('welcome','Harledy Shop — магазин аккаунтов')}
- <div class="page-title"><h1>Каталог</h1><span class="metadata">${state.items.length} в наличии</span></div>
- <div class="search-wrap">${icon('search')}<input type="search" id="search" placeholder="Страна или номер аккаунта" aria-label="Поиск по каталогу" value="${escapeHTML(state.query)}" autocomplete="off"></div>
+ return `${hero('catalog','Каталог Harledy Shop')}
+ <section class="finder" aria-label="Подбор аккаунта">
+ <div class="page-title"><h1>Найти аккаунт</h1><span class="stock">${state.items.length} в наличии</span></div>
+ <div class="search-row"><div class="search-wrap">${icon('search')}<input type="search" id="search" placeholder="Страна или номер" aria-label="Поиск по каталогу" value="${escapeHTML(state.query)}" autocomplete="off"></div>
+ <button class="text-button" id="filters-toggle" aria-label="Фильтры" title="Фильтры" aria-expanded="${state.filters}" aria-controls="filters">${icon('filter')}</button></div>
  <div class="chips" role="group" aria-label="Категории">${[['all','Все'],['premium','Premium'],['aged','Старше года'],['fresh','Свежие']].map(([id,label])=>`<button class="chip" data-category="${id}" aria-pressed="${state.category===id}">${label}</button>`).join('')}</div>
- <div class="catalog-tools"><span class="metadata" id="results-label"></span><button class="text-button" id="filters-toggle" aria-expanded="${state.filters}" aria-controls="filters">${icon('filter')}Фильтры</button></div>
+
  <div id="filters" class="filters" ${state.filters?'':'hidden'}><label>Страна<select id="country"><option value="all">Все страны</option>${[...new Set(state.items.map(a=>a.country))].sort().map(c=>`<option ${state.country===c?'selected':''} value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('')}</select></label><label>Сортировка<select id="sort"><option value="new" ${state.sort==='new'?'selected':''}>Сначала новые</option><option value="old" ${state.sort==='old'?'selected':''}>Сначала старые</option></select></label></div>
- <div id="catalog-results"></div><div class="note">${icon('shield')}<p>Гарантия действует до первого входа в аккаунт. После входа ответственность за аккаунт несёт покупатель.</p></div>
- <section class="section"><div class="section-head"><h2>Harledy Shop</h2></div><div class="quick-links"><button class="quick-link" data-screen="guide">${icon('info')}Как пользоваться</button><button class="quick-link" data-screen="support">${icon('support')}Поддержка</button></div></section>${footer()}`;
+ <p class="metadata" id="results-label" role="status" hidden></p></section><div id="catalog-results" aria-live="polite"></div><div class="note">${icon('shield')}<p>Гарантия действует до первого входа в аккаунт. После входа ответственность за аккаунт несёт покупатель.</p></div>
+ <section class="section"><div class="quick-links"><button class="quick-link" data-screen="guide">${icon('info')}Как пользоваться</button><button class="quick-link" data-screen="support">${icon('support')}Поддержка</button></div></section>${footer()}`;
 }
 function renderResults(){
  let items=state.items.filter(a=>(state.country==='all'||a.country===state.country)&&(state.category==='all'||a.category===state.category)&&`${a.country} ${a.id}`.toLowerCase().includes(state.query.toLowerCase()));
  items.sort((a,b)=>state.sort==='old'?a.id-b.id:b.id-a.id);
- $('#results-label').textContent=items.length?`Найдено: ${items.length}`:'Пока нет аккаунтов';
+ const label = $('#results-label');
+ label.hidden = !(state.query || state.category !== 'all' || state.country !== 'all');
+ label.textContent = label.hidden ? '' : `Найдено: ${items.length}`;
  const results=$('#catalog-results');results.replaceChildren();
- if(!items.length){results.innerHTML=`<div class="empty"><span class="empty-icon">${icon('bag')}</span><h2>${state.items.length?'Ничего не найдено':'Каталог скоро пополнится'}</h2><p>${state.items.length?'Попробуйте другую страну или сбросьте фильтры.':'Новые аккаунты появятся здесь после публикации в магазине.'}</p>${state.items.length?'<button class="button secondary" id="reset-filters">Сбросить фильтры</button>':'<button class="button secondary" data-screen="support">Связаться с поддержкой</button>'}</div>`;return;}
+ if(!items.length){results.innerHTML=`<div class="empty"><span class="empty-icon">${icon('bag')}</span><h2>${state.items.length?'Ничего не найдено':'Пока нет аккаунтов'}</h2><p>${state.items.length?'Попробуйте другую страну или сбросьте фильтры.':'Уточнить наличие можно в поддержке.'}</p>${state.items.length?'<button class="button secondary" id="reset-filters">Сбросить фильтры</button>':'<button class="button secondary" data-screen="support">Написать в поддержку</button>'}</div>`;return;}
  for(const a of items){const el=document.createElement('article');el.className='account-card';el.innerHTML=`<div class="account-heading"><h2>${escapeHTML(a.country)}</h2><span class="status-label">№${Number(a.id)}</span></div><p class="metadata">${escapeHTML(a.description||'')}</p><button class="button" data-account="${Number(a.id)}">Открыть в боте</button>`;results.append(el);}
 }
 function authCard(){return `<div class="empty"><span class="empty-icon">${icon('user')}</span><h2>${state.authError?'Не удалось загрузить профиль':'Откройте магазин в Telegram'}</h2><p>${state.authError?'Обновите данные. Если срок входа истёк, закройте мини-апп и откройте снова из бота.':'Покупки и профиль доступны при запуске мини-аппа из вашего бота.'}</p><button class="button" id="${state.authError?'refresh-profile':'open-bot'}">${state.authError?'Повторить':'Открыть бота'}</button></div>`;}
@@ -75,19 +79,27 @@ function profile(){
  return `<div class="profile-head"><img src="./assets/avatar.webp" alt="Аля — Harledy Shop" width="76" height="76"><div><h1>${escapeHTML(name)}</h1><p class="metadata">${state.profile?.user?.username?`@${escapeHTML(state.profile.user.username)}`:'Harledy Shop'}</p></div></div>${!state.profile?authCard():`<div class="account-card"><h2>Мои покупки</h2><p class="support-copy">Аккаунтов: ${state.profile.accounts.length}</p><button class="button secondary" data-screen="purchases">Открыть покупки</button></div>`}<div class="profile-list"><button class="menu-row" data-screen="guide">Как пользоваться магазином</button><button class="menu-row" data-screen="support">Поддержка</button><label class="motion-row">Уменьшить анимации<input id="profile-motion" type="checkbox" role="switch" ${storedMotion()?'checked':''}></label><button class="menu-row" id="replay-splash">Посмотреть экран загрузки</button></div>${footer()}`;
 }
 function support(){return `${hero('support','Поддержка Harledy Shop')}<h1 class="support-heading">Поможем разобраться</h1><p class="support-copy">Укажите номер аккаунта и опишите, что произошло. Если есть ошибка — приложите скриншот.</p><button class="button" id="contact-support">${icon('support')}Написать в поддержку</button><section class="section"><h2>Частые вопросы</h2><details class="faq"><summary>Где посмотреть мои покупки?</summary><p>Откройте вкладку «Мои». Войдите через Telegram, чтобы увидеть свои аккаунты.</p></details><details class="faq"><summary>Что делать, если не получается войти?</summary><p>Откройте карточку в боте, проверьте номер аккаунта и обратитесь в поддержку. Не отправляйте пароль 2FA или строку сессии в обращении.</p></details><details class="faq"><summary>Как действует гарантия?</summary><p>Гарантия действует до первого входа в аккаунт. После входа ответственность за аккаунт несёт покупатель.</p></details></section>${footer()}`;}
-function guide(){return `${hero('catalog','Каталог Harledy Shop')}<div class="page-title"><h1>Как пользоваться</h1></div><section class="guide-step"><h2>Выберите аккаунт</h2><p>Откройте каталог. Для поиска используйте страну и категории.</p></section><section class="guide-step"><h2>Откройте свои покупки</h2><p>Выданные аккаунты появятся во вкладке «Мои». Личные данные доступны только владельцу покупки.</p></section><section class="guide-step"><h2>Перейдите в бота</h2><p>Кнопка в карточке откроет ваш аккаунт в боте с доступными действиями.</p></section><section class="guide-step"><h2>Проверьте условия</h2><p>Гарантия действует до первого входа в аккаунт. После входа ответственность переходит покупателю.</p></section><div class="section"><button class="button" data-screen="catalog">Открыть каталог</button></div>${footer()}`;}
-function render(){
+function guide(){return `${hero('welcome','Harledy Shop')}<div class="page-title"><h1>Как пользоваться</h1></div><section class="guide-step"><h2>Выберите аккаунт</h2><p>Откройте каталог. Для поиска используйте страну и категории.</p></section><section class="guide-step"><h2>Откройте свои покупки</h2><p>Выданные аккаунты появятся во вкладке «Мои». Личные данные доступны только владельцу покупки.</p></section><section class="guide-step"><h2>Перейдите в бота</h2><p>Кнопка в карточке откроет ваш аккаунт в боте с доступными действиями.</p></section><section class="guide-step"><h2>Проверьте условия</h2><p>Гарантия действует до первого входа в аккаунт. После входа ответственность переходит покупателю.</p></section><div class="section"><button class="button" data-screen="catalog">Открыть каталог</button></div>${footer()}`;}
+function render(enter = false){
  emojiCleanup.forEach(stop=>stop());emojiCleanup=[];
  content.classList.remove('screen-enter');
  content.innerHTML=({catalog,purchases,profile,support,guide}[state.screen]||catalog)();
  if(state.screen==='catalog')renderResults();
- document.querySelectorAll('.bottom-nav button').forEach(b=>{if(b.dataset.screen===state.screen)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ const dock = $('.bottom-nav');
+ const tabs = Array.from(dock.querySelectorAll('button'));
+ const selected = tabs.findIndex(tab => tab.dataset.screen === state.screen);
+ dock.classList.toggle('has-selection', selected >= 0);
+ if (selected >= 0) dock.style.setProperty('--tab', selected);
+ tabs.forEach((tab, index) => {
+   if (index === selected) tab.setAttribute('aria-current', 'page');
+   else tab.removeAttribute('aria-current');
+ });
  document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=`<span class="premium-icon" data-role="${el.dataset.icon}">${icon(el.dataset.icon)}</span>`);
- if(!reduceMotion())requestAnimationFrame(()=>content.classList.add('screen-enter'));
+ if (enter && !reduceMotion()) content.classList.add('screen-enter');
  if(tg?.BackButton){try{state.screen==='catalog'?tg.BackButton.hide():tg.BackButton.show();}catch{}}
  mountPremium();
 }
-function navigate(screen){state.screen=screen;$('#menu-dialog').close();$('#menu-button').setAttribute('aria-expanded','false');render();window.scrollTo({top:0,behavior:'instant'});content.focus({preventScroll:true});if(tg?.initData){try{tg.HapticFeedback?.selectionChanged();}catch{}}}
+function navigate(screen){const changed = state.screen !== screen;state.screen=screen;$('#menu-dialog').close();$('#menu-button').setAttribute('aria-expanded','false');render(changed);window.scrollTo({top:0,behavior:'instant'});content.focus({preventScroll:true});if(tg?.initData){try{tg.HapticFeedback?.selectionChanged();}catch{}}}
 async function requestJSON(path, options={}){const response=await fetch(path,{...options,signal:AbortSignal.timeout(10000)});if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.json();}
 async function refreshProfile(){
  if(!tg?.initData){state.profile=null;return;}
@@ -103,7 +115,7 @@ async function boot(){
     new Promise((resolve,reject)=>{const img=new Image();const timer=setTimeout(()=>reject(new Error('image timeout')),10000);img.onload=()=>{clearTimeout(timer);mark();resolve();};img.onerror=()=>{clearTimeout(timer);reject(new Error('image error'));};img.src='./assets/avatar.webp';}),
     requestJSON('./api/catalog').then(data=>{state.items=data.items||[];mark();})
   ]);
-  render();$('#app').inert=false;splash.classList.add('done');
+  render(true);$('#app').inert=false;splash.classList.add('done');
   await refreshProfile();if(['profile','purchases'].includes(state.screen))render();
   refreshEmoji();
  }catch{ $('#load-label').textContent='Не удалось загрузить магазин';$('#load-retry').hidden=false; }
@@ -134,7 +146,13 @@ function mountPremium(){
 document.addEventListener('click',async event=>{
  const button=event.target.closest('button');if(!button)return;
  if(button.dataset.screen){navigate(button.dataset.screen);return;}
- if(button.dataset.category){state.category=button.dataset.category;render();return;}
+ if (button.dataset.category) {
+   state.category = button.dataset.category;
+   button.parentElement.querySelectorAll('[data-category]').forEach(chip =>
+     chip.setAttribute('aria-pressed', String(chip === button)));
+   renderResults();
+   return;
+ }
  if(button.dataset.purchasesTab){state.purchasesTab=button.dataset.purchasesTab;render();return;}
  if(button.dataset.account){openBot(`acc_${button.dataset.account}`);return;}
  if(button.id==='menu-button'){$('#menu-dialog').showModal();button.setAttribute('aria-expanded','true');}

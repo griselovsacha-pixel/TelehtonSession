@@ -9,9 +9,9 @@
   <title>Harledy Shop</title>
   <link rel="icon" href="./assets/avatar.webp" type="image/webp">
   <link rel="preload" href="./assets/avatar.webp" as="image">
-  <link rel="stylesheet" href="./styles.css?v=20270101b">
+  <link rel="stylesheet" href="./styles.css?v=20270101-ice3">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="./app.js?v=20270101b" type="module"></script>
+  <script src="./app.js?v=20270101-ice3" type="module"></script>
 </head>
 <body>
   <div id="splash" class="splash" role="status" aria-live="polite">
@@ -20,7 +20,7 @@
     <div class="load-track"><span id="load-progress"></span></div>
     <button id="load-retry" class="button secondary" hidden>Повторить</button>
   </div>
-  <div class="aurora" aria-hidden="true"></div>
+  <div class="aurora" aria-hidden="true"><i class="sky-ribbon"></i><i class="sky-stars"></i></div>
   <div id="app" class="app" inert>
     <header class="topbar">
       <button class="brand" data-screen="catalog" aria-label="Harledy Shop — каталог"><img src="./assets/avatar.webp" alt="" width="42" height="42"><span>Harledy <b>Shop</b></span></button>
@@ -34,7 +34,7 @@
       <button data-screen="support"><span data-icon="support"></span><span>Помощь</span></button>
     </nav>
   </div>
-  <dialog id="menu-dialog" class="sheet"><div class="sheet-head"><h2>Меню</h2><button class="icon-button close-dialog" aria-label="Закрыть меню">×</button></div><button class="menu-row" data-screen="catalog">Каталог</button><button class="menu-row" data-screen="purchases">Мои покупки</button><button class="menu-row" data-screen="profile">Профиль</button><button class="menu-row" data-screen="support">Поддержка</button><button class="menu-row" data-screen="guide">Как пользоваться</button><label class="motion-row">Уменьшить анимации<input id="motion-toggle" type="checkbox" role="switch"></label><p class="quiet">Harledy Shop</p></dialog>
+  <dialog id="menu-dialog" class="sheet" aria-labelledby="menu-title"><div class="sheet-head"><h2 id="menu-title">Меню</h2><button class="icon-button close-dialog" aria-label="Закрыть меню">×</button></div><button class="menu-row" data-screen="catalog">Каталог</button><button class="menu-row" data-screen="purchases">Мои покупки</button><button class="menu-row" data-screen="profile">Профиль</button><button class="menu-row" data-screen="support">Поддержка</button><button class="menu-row" data-screen="guide">Как пользоваться</button><label class="motion-row">Уменьшить анимации<input id="motion-toggle" type="checkbox" role="switch"></label></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <noscript><p class="noscript">Для работы магазина включите JavaScript.</p></noscript>
 </body>
