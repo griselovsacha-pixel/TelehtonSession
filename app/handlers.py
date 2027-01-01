@@ -29,8 +29,10 @@ from app.telethon_mgr import LoginSession, listen_777000_once
 from app.generate import register_generate
 from app.ui_admin import register_ui_admin
 from app.widgets import register_widgets
+from app.miniapp import register_miniapp
 
 router = Router()
+register_miniapp(router)
 register_ui_admin(router)
 register_widgets(router)
 register_generate(router)

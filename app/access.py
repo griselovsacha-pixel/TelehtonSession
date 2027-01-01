@@ -57,7 +57,7 @@ class AccessMiddleware(BaseMiddleware):
                     in_problem = False
                     if not staff and not cmd and data.get("state") is not None:           # покупатель пишет описание проблемы
                         in_problem = await data["state"].get_state() in {"BuyerFSM:problem", "GenerateFSM:phone", "GenerateFSM:code", "GenerateFSM:password"}
-                    permitted = staff or cmd == "/id" or in_problem or (cmd in ("/start", "/my", "/generate", "/cancel") and await db.has_accounts(uid))
+                    permitted = staff or cmd in ("/id", "/shop") or in_problem or (cmd in ("/start", "/my", "/generate", "/cancel") and await db.has_accounts(uid))
             elif isinstance(event, CallbackQuery):
                 data_cb = event.data or ""
                 in_private = isinstance(event.message, Message) and event.message.chat.type == "private"

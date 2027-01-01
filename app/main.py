@@ -7,6 +7,7 @@ from app.crypto import Cipher
 from app.db import Database
 from app.handlers import router
 from app.health import start_health_server
+from app.miniapp import setup_miniapp
 from app.monitor import monitor_loop
 from app.generate import close_pending
 
@@ -19,7 +20,7 @@ async def main() -> None:
 
     bot = Bot(token=settings.bot_token)
     await ui.initialize(bot, settings.admin_id)
-    runner = await start_health_server(settings.port)
+    runner = await start_health_server(settings.port, setup=lambda app: setup_miniapp(app, settings, db, bot))
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
