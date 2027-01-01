@@ -9,7 +9,7 @@
   <title>Harledy Shop</title>
   <link rel="icon" href="./assets/avatar.webp" type="image/webp">
   <link rel="preload" href="./assets/avatar.webp" as="image">
-  <link rel="stylesheet" href="./styles.css?v=20270101-ice3">
+  <link rel="stylesheet" href="./styles.css?v=20270101-gaze2">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="./app.js?v=20270101-ice3" type="module"></script>
 </head>
@@ -20,12 +20,20 @@
     <div class="load-track"><span id="load-progress"></span></div>
     <button id="load-retry" class="button secondary" hidden>Повторить</button>
   </div>
-  <div class="aurora" aria-hidden="true"><i class="sky-ribbon"></i><i class="sky-stars"></i></div>
+  <div class="aurora" aria-hidden="true"><i class="sky-ribbon"></i><i class="sky-stars"></i><i class="snow-dust"></i><i class="sky-trace"></i></div>
   <div id="app" class="app" inert>
     <header class="topbar">
       <button class="brand" data-screen="catalog" aria-label="Harledy Shop — каталог"><img src="./assets/avatar.webp" alt="" width="42" height="42"><span>Harledy <b>Shop</b></span></button>
       <button class="icon-button" id="menu-button" aria-label="Открыть меню" aria-expanded="false"></button>
     </header>
+    <div class="gaze" aria-hidden="true">
+      <div class="gaze-portrait">
+        <div class="gaze-negative">
+          <i class="iris-glint iris-near"></i><i class="iris-glint iris-far"></i>
+        </div>
+      </div>
+      <i class="gaze-orbit"></i><i class="gaze-star"></i>
+    </div>
     <main id="content" tabindex="-1"></main>
     <nav class="bottom-nav" aria-label="Основные разделы">
       <button data-screen="catalog" aria-current="page"><span data-icon="shop"></span><span>Каталог</span></button>
